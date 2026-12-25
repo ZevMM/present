@@ -229,6 +229,7 @@ kbd { font: 600 .75rem var(--body); background: rgba(16, 31, 70, .14); border-ra
 @media (max-height: 460px) { .sort button { min-height: 84px; } .find { width: 60px; height: 60px; } #panel { padding: 8px; } .row button { height: 38px; } .row canvas { height: 32px; } #dock { bottom: 6px; gap: 6px; } #toast { padding: 6px 14px; } }
 @media (max-width: 640px) { .bar { position: relative; } .live > b { position: absolute; top: 16px; right: 12px; } }
 @media (max-height: 460px) { .card { padding: 16px 24px; } .card h1 { font-size: 1.7rem; margin-bottom: .3em; } .clock { margin-bottom: 8px; } #screen { padding: 8px; } .note { margin: 8px 0 0; } }
+.sort .tip { grid-column: 1 / -1; margin: 0; text-align: center; font-size: .92rem; font-weight: 600; line-height: 1.35; }
 
 #wrap { position: fixed; inset: 0; z-index: 50; overflow: hidden; }
 #paper { display: block; width: 100%; height: 100%; cursor: crosshair; touch-action: none; outline: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
@@ -836,6 +837,11 @@ kbd { font: 600 .75rem var(--body); background: rgba(16, 31, 70, .14); border-ra
     const up = frame ? 1 : 0;
     if (L.long && face !== "up") [[2, 6], [2, 7], [9, 6], [9, 7]].forEach(([i, j]) => px.push([i + 1, j + 2 - up, L.H]));
     if (L.long && face === "up") for (let i = 3; i < 9; i++) for (let j = 6; j < 9; j++) px.push([i + 1, j + 2 - up, L.H]);
+    if (L.mask && face !== "up") { // surgical mask, below the eyes, with ear loops
+      const front = face === "down", put = (i, j, col) => px.push([i + 1, j + 2 - up, col]);
+      for (let i = front ? 3 : 6; i <= (front ? 8 : 9); i++) { put(i, 5, "#a9dcf2"); if (front || i < 9) put(i, 6, "#7fc3e3"); }
+      (front ? [2, 9] : [4, 5]).forEach(i => put(i, 5, "#ffffff"));
+    }
     if (L.hat) for (let i = 1; i < 11; i++) { px.push([i + 1, 3 - up + 0, L.hat]); if (i > 2 && i < 9) px.push([i + 1, 2 - up, L.hat]); }
     x.fillStyle = PAL.k;
     px.forEach(([i, j]) => { x.fillRect(i - 1, j, 3, 1); x.fillRect(i, j - 1, 1, 3); });
@@ -1051,7 +1057,7 @@ kbd { font: 600 .75rem var(--body); background: rgba(16, 31, 70, .14); border-ra
 
   /* ---- saved progress ---- */
   const KEY = "idea-store-game-2", EVENT_IDS = Object.keys(G.EVENTS), LAST = G.DAYS.length;
-  const fresh = () => ({ day: 0, stars: [], album: [], sound: true, free: 3, unwrapped: false, cash: 0, up: {}, best: 0 });
+  const fresh = () => ({ day: 0, stars: [], album: [], sound: true, free: 3, unwrapped: false, cash: 0, up: {}, best: 0, sorted: false });
   let save = fresh();
   try {
     const old = JSON.parse(localStorage.getItem("idea-store-game")) || {}; // before the event days were added
@@ -1113,8 +1119,8 @@ kbd { font: 600 .75rem var(--body); background: rgba(16, 31, 70, .14); border-ra
     scale = view.width / vw; small = A.canvas(vw, vh); sc = small.getContext("2d");
   }
   const looks = new Map();
-  const lookOf = c => { if (!looks.has(c.id + ":" + c.seed)) looks.set(c.id + ":" + c.seed, A.look(c.seed)); return looks.get(c.id + ":" + c.seed); };
-  const HELPERS = [{ id: "helper1", seed: 5231 }, { id: "helper2", seed: 40872 }];
+  const lookOf = c => { if (!looks.has(c.id + ":" + c.seed)) looks.set(c.id + ":" + c.seed, { ...A.look(c.seed), mask: !!c.mask, ...(c.hair && { H: c.hair }) }); return looks.get(c.id + ":" + c.seed); };
+  const HELPERS = [{ id: "helper1", seed: 5231, mask: true, hair: "#b5442c" }, { id: "helper2", seed: 40872, mask: true }];
 
   function body(img, x, y) { sc.fillStyle = "rgba(16,31,70,.22)"; sc.fillRect(Math.round(x) - 5, Math.round(y) - 1, 10, 3); sc.drawImage(img, Math.round(x) - 7, Math.round(y) - img.height + 2); }
   const frameOf = a => a.moving ? [1, 0, 2, 0][Math.floor(a.walk * 9) % 4] : 0;
@@ -1197,7 +1203,11 @@ kbd { font: 600 .75rem var(--body); background: rgba(16, 31, 70, .14); border-ra
         if (c.state === "leave") return;
         const p = c.ready || c.state === "queue" ? c.patience : null;
         if (c.state === "shop") bubble(c.x, c.y - 21, itemOf(c.wants[0]), p, c.hurry ? "#ffd9c2" : null);
-        else if (c.state === "desk") bubble(c.x, c.y - 21, c.kind === "kit" ? "kit" : itemOf(Object.keys(c.need)[0]), p, c.kind === "kit" ? "#e6dcff" : "#dff3e4");
+        else if (c.kind === "kit") bubble(c.x, c.y - 21, "kit", p, "#e6dcff");
+        else if (c.state === "desk") { // how many things they still need, or the thing itself once it's the last one
+          const left = Object.keys(c.need).flatMap(k => Array(c.need[k] - (c.gave[k] || 0)).fill(k));
+          bubble(c.x, c.y - 21, left.length === 1 ? itemOf(left[0]) : null, p, "#dff3e4"); if (left.length > 1) words.push([String(left.length), Math.round(c.x), Math.round(c.y) - 32, 11, "#101f46"]);
+        }
         else if (c.ready) { sc.fillStyle = "#101f46"; sc.fillRect(Math.round(c.x) - 7, Math.round(c.y) - 24, 14, 4); sc.fillStyle = mood(c.patience); sc.fillRect(Math.round(c.x) - 6, Math.round(c.y) - 23, Math.ceil(12 * c.patience), 2); }
         if (c.hurry) words.push(["!", c.x + 12, c.y - 31, 11, "#ff8a5c", "#101f46"]);
       });
@@ -1208,7 +1218,7 @@ kbd { font: 600 .75rem var(--body); background: rgba(16, 31, 70, .14); border-ra
       };
       const paying = w.queue.length && w.queue[0].ready;
       if (paying && !w.near("register")) {
-        prompt("Ring up!", 88, 64, 44); edge.push([88, 100, itemOf("crafts"), "register", "$"]);
+        prompt("Ring up!", w.up.cashier ? 112 : 88, 64, 44); edge.push([88, 100, itemOf("crafts"), "register", "$"]);
         if (!told) { told = true; toast("Someone is ready to pay! Stand anywhere by the register."); }
       }
       if (w.kitLine.length && !w.near("desk")) { sc.fillStyle = "#ffc93c"; [[280, 180, 83, 2], [280, 200, 83, 2], [280, 180, 2, 22], [361, 180, 2, 22]].forEach(r => sc.fillRect(...r)); // light up the desk itself
@@ -1241,7 +1251,7 @@ kbd { font: 600 .75rem var(--body); background: rgba(16, 31, 70, .14); border-ra
   let edgeHits = [], told = false, toldStill = false;
 
   /* ---- the panel at the bottom: sorting donations, and building cryptids ---- */
-  let panelOn = "", panelSig = "";
+  let panelOn = "", panelSig = "", triedSort = false;
   const portrait = (img, k = 5) => { const c = A.canvas(img.width * k, img.height * k), x = c.getContext("2d"); x.imageSmoothingEnabled = false; x.drawImage(img, 0, 0, c.width, c.height); return c; };
   const creature = (p, k) => portrait(A.cryptid({ c: 4, e: 2, w: 0, s: 1, ...p }).img, k);
   const press = (label, fn, cls, ...kids) => { const b = el("button", { type: "button", className: cls, ariaLabel: label, onclick: fn }, ...kids); b.onpointerdown = e => e.preventDefault(); return b; }; // keeps the arrow keys on the store
@@ -1252,7 +1262,8 @@ kbd { font: 600 .75rem var(--body); background: rgba(16, 31, 70, .14); border-ra
     pic.className = "find"; pic.onpointerdown = e => { from = e.clientX; try { pic.setPointerCapture(e.pointerId); } catch { /* fine without it */ } };
     pic.onpointerup = e => { const d = e.clientX - from; if (from != null && Math.abs(d) > 30) w.sort(d > 0); from = null; };
     const pips = el("span", { className: "pips", ariaLabel: `${w.streak % 5} of 5 toward a bonus` }); for (let i = 0; i < 5; i++) pips.append(el("i", { className: i < w.streak % 5 ? "on" : "" }));
-    return [press("No thanks", () => w.sort(false), "no", el("b", { textContent: "No thanks" }), key("Q")), el("div", { className: "mid" }, pic, el("b", { textContent: name }), pips), press("Keep", () => w.sort(true), "yes", el("b", { textContent: "Keep" }), key("E"))];
+    return [press("No thanks", () => w.sort(false), "no", el("b", { textContent: "No thanks" }), key("Q")), el("div", { className: "mid" }, pic, el("b", { textContent: name }), pips), press("Keep", () => w.sort(true), "yes", el("b", { textContent: "Keep" }), key("E")),
+      save.sorted ? "" : el("p", { className: "tip", textContent: `Not sure what to keep? Look at the shelves in the store. If it has a shelf${w.day.mold ? " and isn't moldy" : ""}, keep it.` })];
   }
   const ROWS = { c: ["Color", ["Purple", "Green", "Orange", "Blue"]], e: ["Ears", ["Horns", "Antlers", "Ears", "Feelers"]], w: ["Wings", ["No wings", "Butterfly", "Bat", "Feathers"]] };
   function builder(want, have, pick) {
@@ -1268,6 +1279,7 @@ kbd { font: 600 .75rem var(--body); background: rgba(16, 31, 70, .14); border-ra
     const w = world, live = w && mode === "play" && !paused, kit = live && w.building, on = !live ? "" : w.sorting ? "sort" : kit ? "kit" : "";
     const sig = on === "sort" ? on + w.streak + w.pile.length + w.pile[0] : on === "kit" ? on + kit.id + JSON.stringify(kit.made) : "";
     if (sig === panelSig) return;
+    if (panelOn === "sort" && on !== "sort" && triedSort && !save.sorted) { save.sorted = true; store(); } // the hint is only for the first visit
     panelSig = sig; panelOn = on; const box = $("#panel"); box.hidden = !on; box.className = on;
     box.replaceChildren(...(on === "sort" ? sortPanel(w) : on === "kit" ? builder(kit.want, kit.made, (s, n) => world.build(s, n)) : []));
   }
@@ -1319,6 +1331,7 @@ kbd { font: 600 .75rem var(--body); background: rgba(16, 31, 70, .14); border-ra
       if (SOUND[e.type]) SOUND[e.type](e);
       if (["tip", "ready", "party", "oops"].includes(e.type)) toast(e.text);
       if (e.type === "money") { float(e.text ? e.text + (e.text.includes("$") ? "" : ` +$${e.n}`) : "+$" + e.n, e.x, e.y, "#ffe28a", e.n >= 15 ? 11 : 9); coins(e.x, e.y - 18, Math.min(14, 3 + e.n / 2)); }
+      if (e.type === "sorted" || e.type === "oops") triedSort = true;
       if (e.type === "sad") float("Maybe next time", e.x, e.y);
       if (e.type === "spill") toast("Something spilled! Walk over it to sweep it up.");
       if (e.type === "shelve") { const [x, y] = signAt(e.place); float("+" + e.n, x, y + 14); }
@@ -1370,7 +1383,7 @@ kbd { font: 600 .75rem var(--body); background: rgba(16, 31, 70, .14); border-ra
   function startOver() {
     const wrapped = !!window.wrapPresent;
     screen(el("h1", { textContent: "Start over?" }), el("p", { textContent: `This erases your days, stars, money, upgrades and cryptid album${wrapped ? ", and wraps the present back up" : ""}. It can't be undone.` }),
-      button("Keep my game", menu), button("Erase and start over", () => { save = { ...fresh(), sound: save.sound }; store(); menu(); if (wrapped) window.wrapPresent(); }, "btn alt"));
+      button("Keep my game", menu), button("Erase and start over", () => { save = { ...fresh(), sound: save.sound }; store(); menu(); triedSort = false; if (wrapped) window.wrapPresent(); }, "btn alt"));
   }
   function brief(i, event = nextEvent()) {
     const d = G.dayFor(i, event, save.free - 3);
